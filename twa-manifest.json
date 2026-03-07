@@ -1,0 +1,69 @@
+{
+  "host": "tu-dominio.com",
+  "name": "VRPIFA Tournament Manager",
+  "launcherName": "VRPIFA",
+  "display": "standalone",
+  "themeColor": "#0a3d2c",
+  "backgroundColor": "#0a3d2c",
+  "startUrl": "/",
+  "iconUrl": "https://tu-dominio.com/static/icons/icon-512.png",
+  "maskableIconUrl": "https://tu-dominio.com/static/icons/icon-512.png",
+  "monochromeIconUrl": "https://tu-dominio.com/static/icons/icon-512.png",
+  "shortcuts": [
+    {
+      "name": "Ligas",
+      "short_name": "Ligas",
+      "url": "/?section=leagues",
+      "icon": "https://tu-dominio.com/static/icons/icon-192.png"
+    },
+    {
+      "name": "Partidos",
+      "short_name": "Partidos",
+      "url": "/?section=matches",
+      "icon": "https://tu-dominio.com/static/icons/icon-192.png"
+    },
+    {
+      "name": "Equipos",
+      "short_name": "Equipos",
+      "url": "/?section=teams",
+      "icon": "https://tu-dominio.com/static/icons/icon-192.png"
+    }
+  ],
+  "packageId": "com.vrpifa.tournament",
+  "webManifestUrl": "https://tu-dominio.com/manifest.json",
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "android"
+  },
+  "appVersionCode": 1,
+  "appVersionName": "1.0.0",
+  "splashScreenFadeOutDuration": 300,
+  "enableNotifications": true,
+  "enableSiteSettingsShortcut": true,
+  "orientation": "default",
+  "navigationColor": "#0a3d2c",
+  "navigationColorDark": "#000000",
+  "navigationDividerColor": "#15d673",
+  "navigationDividerColorDark": "#15d673",
+  "shareTarget": {
+    "action": "/share",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "minSdkVersion": 21,
+  "targetSdkVersion": 33,
+  "features": {
+    "locationDelegation": {
+      "enabled": false
+    }
+  },
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "fallbackType": "customtabs",
+  "enableDefaultSplashScreen": true,
+  "fingerprints": []
+}

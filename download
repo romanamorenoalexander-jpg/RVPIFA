@@ -1,0 +1,704 @@
+// VRPIFA Tournament Manager - PWA JavaScript
+// ==================== SERVICE WORKER ====================
+
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/static/js/sw.js')
+            .then(reg => console.log('✅ Service Worker registered:', reg))
+            .catch(err => console.log('❌ Service Worker registration failed:', err));
+    });
+}
+
+// ==================== STATE MANAGEMENT ====================
+
+const state = {
+    currentUser: null,
+    currentSection: 'overview',
+    leagues: [],
+    teams: [],
+    players: [],
+    matches: [],
+    standings: [],
+    stats: {}
+};
+
+// ==================== API CALLS ====================
+
+const API = {
+    async call(endpoint, options = {}) {
+        try {
+            const response = await fetch(`/api${endpoint}`, {
+                ...options,
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...options.headers
+                }
+            });
+            
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.error || 'Request failed');
+            }
+            
+            return await response.json();
+        } catch (error) {
+            console.error('API Error:', error);
+            showNotification(error.message, 'error');
+            throw error;
+        }
+    },
+    
+    // Auth
+    login: (username, password) => API.call('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password })
+    }),
+    
+    logout: () => API.call('/auth/logout', { method: 'POST' }),
+    
+    getCurrentUser: () => API.call('/auth/me'),
+    
+    // Teams
+    getTeams: () => API.call('/teams'),
+    getTeam: (id) => API.call(`/teams/${id}`),
+    createTeam: (data) => API.call('/teams', {
+        method: 'POST',
+        body: JSON.stringify(data)
+    }),
+    
+    // Leagues
+    getLeagues: () => API.call('/leagues'),
+    getStandings: (leagueId) => API.call(`/leagues/${leagueId}/standings`),
+    createLeague: (data) => API.call('/leagues', {
+        method: 'POST',
+        body: JSON.stringify(data)
+    }),
+    
+    // Matches
+    getMatches: (params = {}) => {
+        const query = new URLSearchParams(params).toString();
+        return API.call(`/matches${query ? '?' + query : ''}`);
+    },
+    getMatch: (id) => API.call(`/matches/${id}`),
+    createMatch: (data) => API.call('/matches', {
+        method: 'POST',
+        body: JSON.stringify(data)
+    }),
+    
+    // Players
+    getPlayers: (params = {}) => {
+        const query = new URLSearchParams(params).toString();
+        return API.call(`/players${query ? '?' + query : ''}`);
+    },
+    
+    // Transfers
+    getTransfers: () => API.call('/transfers'),
+    createTransfer: (data) => API.call('/transfers', {
+        method: 'POST',
+        body: JSON.stringify(data)
+    }),
+    
+    // Stats
+    getStatsOverview: () => API.call('/stats/overview')
+};
+
+// ==================== INITIALIZATION ====================
+
+document.addEventListener('DOMContentLoaded', async () => {
+    // Hide loading screen after a short delay
+    setTimeout(() => {
+        document.getElementById('loading-screen').classList.add('hidden');
+    }, 1000);
+    
+    // Check if user is logged in
+    try {
+        const user = await API.getCurrentUser();
+        state.currentUser = user;
+        showMainApp();
+        loadInitialData();
+    } catch (error) {
+        showAuthScreen();
+    }
+});
+
+// ==================== AUTHENTICATION ====================
+
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    
+    const username = document.getElementById('username').value;
+    const password = document.getElementById('password').value;
+    
+    try {
+        const result = await API.login(username, password);
+        state.currentUser = result.user;
+        showMainApp();
+        loadInitialData();
+        showNotification('¡Bienvenido!', 'success');
+    } catch (error) {
+        showNotification('Credenciales incorrectas', 'error');
+    }
+});
+
+async function logout() {
+    try {
+        await API.logout();
+        state.currentUser = null;
+        showAuthScreen();
+        showNotification('Sesión cerrada', 'success');
+    } catch (error) {
+        console.error('Logout error:', error);
+    }
+}
+
+function showAuthScreen() {
+    document.getElementById('auth-screen').classList.remove('hidden');
+    document.getElementById('main-app').classList.add('hidden');
+}
+
+function showMainApp() {
+    document.getElementById('auth-screen').classList.add('hidden');
+    document.getElementById('main-app').classList.remove('hidden');
+    
+    // Update user avatar
+    if (state.currentUser) {
+        const avatar = document.getElementById('user-avatar');
+        avatar.textContent = state.currentUser.username.charAt(0).toUpperCase();
+    }
+}
+
+// ==================== NAVIGATION ====================
+
+function showSection(section) {
+    // Update state
+    state.currentSection = section;
+    
+    // Update nav buttons
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.remove('active');
+    });
+    event.target.classList.add('active');
+    
+    // Update sections
+    document.querySelectorAll('.section').forEach(sec => {
+        sec.classList.remove('active');
+    });
+    document.getElementById(`${section}-section`).classList.add('active');
+    
+    // Load section data
+    loadSectionData(section);
+}
+
+async function loadSectionData(section) {
+    switch(section) {
+        case 'overview':
+            await loadOverview();
+            break;
+        case 'leagues':
+            await loadLeagues();
+            break;
+        case 'matches':
+            await loadMatches();
+            break;
+        case 'teams':
+            await loadTeams();
+            break;
+        case 'players':
+            await loadPlayers();
+            break;
+        case 'market':
+            await loadMarket();
+            break;
+        case 'stats':
+            await loadStats();
+            break;
+    }
+}
+
+// ==================== DATA LOADING ====================
+
+async function loadInitialData() {
+    await loadOverview();
+}
+
+async function loadOverview() {
+    try {
+        const stats = await API.getStatsOverview();
+        state.stats = stats;
+        
+        // Render stats cards
+        const statsHtml = `
+            <div class="stat-card">
+                <div class="stat-value">${stats.total_teams}</div>
+                <div class="stat-label">Equipos</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">${stats.total_players}</div>
+                <div class="stat-label">Jugadores</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">${stats.total_matches}</div>
+                <div class="stat-label">Partidos</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">${stats.active_leagues}</div>
+                <div class="stat-label">Ligas Activas</div>
+            </div>
+        `;
+        document.getElementById('overview-stats').innerHTML = statsHtml;
+        
+        // Load upcoming matches
+        const matches = await API.getMatches({ status: 'scheduled' });
+        renderUpcomingMatches(matches.slice(0, 5));
+        
+        // Load recent transfers
+        const transfers = await API.getTransfers();
+        renderRecentTransfers(transfers.slice(0, 5));
+        
+    } catch (error) {
+        console.error('Error loading overview:', error);
+    }
+}
+
+async function loadLeagues() {
+    try {
+        const leagues = await API.getLeagues();
+        state.leagues = leagues;
+        renderLeagues(leagues);
+        
+        if (leagues.length > 0) {
+            const standings = await API.getStandings(leagues[0].id);
+            renderStandings(standings);
+        }
+    } catch (error) {
+        console.error('Error loading leagues:', error);
+    }
+}
+
+async function loadMatches() {
+    try {
+        const matches = await API.getMatches();
+        state.matches = matches;
+        renderMatches(matches);
+    } catch (error) {
+        console.error('Error loading matches:', error);
+    }
+}
+
+async function loadTeams() {
+    try {
+        const teams = await API.getTeams();
+        state.teams = teams;
+        renderTeams(teams);
+    } catch (error) {
+        console.error('Error loading teams:', error);
+    }
+}
+
+async function loadPlayers() {
+    try {
+        const players = await API.getPlayers();
+        state.players = players;
+        renderPlayers(players);
+    } catch (error) {
+        console.error('Error loading players:', error);
+    }
+}
+
+async function loadMarket() {
+    try {
+        const players = await API.getPlayers({ on_market: 1 });
+        renderMarketPlayers(players);
+    } catch (error) {
+        console.error('Error loading market:', error);
+    }
+}
+
+async function loadStats() {
+    try {
+        const stats = await API.getStatsOverview();
+        renderGeneralStats(stats);
+        renderTopScorers(stats.top_scorers || []);
+    } catch (error) {
+        console.error('Error loading stats:', error);
+    }
+}
+
+// ==================== RENDERING FUNCTIONS ====================
+
+function renderUpcomingMatches(matches) {
+    const container = document.getElementById('upcoming-matches');
+    
+    if (matches.length === 0) {
+        container.innerHTML = '<p style="opacity: 0.7; text-align: center; padding: 2rem;">No hay partidos programados</p>';
+        return;
+    }
+    
+    container.innerHTML = matches.map(match => `
+        <div class="match-card">
+            <div class="match-header">${match.league_name} • ${formatDate(match.match_date)}</div>
+            <div class="match-teams">
+                <div class="match-team">
+                    <div class="team-logo">${match.home_team_name.substring(0, 2).toUpperCase()}</div>
+                    <div class="match-team-name">${match.home_team_name}</div>
+                    ${match.home_score !== null ? `<div class="match-score">${match.home_score}</div>` : ''}
+                </div>
+                <div class="match-vs">VS</div>
+                <div class="match-team">
+                    <div class="team-logo">${match.away_team_name.substring(0, 2).toUpperCase()}</div>
+                    <div class="match-team-name">${match.away_team_name}</div>
+                    ${match.away_score !== null ? `<div class="match-score">${match.away_score}</div>` : ''}
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+function renderRecentTransfers(transfers) {
+    const container = document.getElementById('recent-transfers');
+    
+    if (transfers.length === 0) {
+        container.innerHTML = '<p style="opacity: 0.7; text-align: center; padding: 2rem;">No hay transferencias recientes</p>';
+        return;
+    }
+    
+    container.innerHTML = `
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Jugador</th>
+                        <th>Desde</th>
+                        <th>Hacia</th>
+                        <th>Monto</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${transfers.map(t => `
+                        <tr>
+                            <td>${t.player_name}</td>
+                            <td>${t.from_team_name || 'Agente libre'}</td>
+                            <td>${t.to_team_name || '-'}</td>
+                            <td>$${formatMoney(t.amount)}</td>
+                            <td><span class="badge">${t.status}</span></td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        </div>
+    `;
+}
+
+function renderLeagues(leagues) {
+    const container = document.getElementById('leagues-list');
+    
+    if (leagues.length === 0) {
+        container.innerHTML = '<p style="opacity: 0.7; text-align: center; padding: 2rem;">No hay ligas creadas</p>';
+        return;
+    }
+    
+    container.innerHTML = leagues.map(league => `
+        <div class="card" style="cursor: pointer;" onclick="selectLeague(${league.id})">
+            <h3 style="font-family: var(--font-display); font-weight: 800; font-size: 1.5rem; margin-bottom: 0.5rem;">
+                ${league.name}
+            </h3>
+            <p style="opacity: 0.7;">Temporada: ${league.season}</p>
+            <span class="badge mt-1">${league.status}</span>
+        </div>
+    `).join('');
+}
+
+function renderStandings(standings) {
+    const container = document.getElementById('standings-table');
+    
+    if (standings.length === 0) {
+        container.innerHTML = '<p style="opacity: 0.7; text-align: center; padding: 2rem;">No hay tabla de posiciones disponible</p>';
+        return;
+    }
+    
+    container.innerHTML = `
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Equipo</th>
+                        <th>PJ</th>
+                        <th>PG</th>
+                        <th>PE</th>
+                        <th>PP</th>
+                        <th>GF</th>
+                        <th>GC</th>
+                        <th>DIF</th>
+                        <th>PTS</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${standings.map((s, i) => `
+                        <tr>
+                            <td><strong>${i + 1}</strong></td>
+                            <td>
+                                <div class="team-cell">
+                                    <div class="team-logo">${s.team_name.substring(0, 2).toUpperCase()}</div>
+                                    <span>${s.team_name}</span>
+                                </div>
+                            </td>
+                            <td>${s.played}</td>
+                            <td>${s.won}</td>
+                            <td>${s.drawn}</td>
+                            <td>${s.lost}</td>
+                            <td>${s.goals_for}</td>
+                            <td>${s.goals_against}</td>
+                            <td>${s.goals_for - s.goals_against}</td>
+                            <td><strong style="color: var(--grass-bright);">${s.points}</strong></td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        </div>
+    `;
+}
+
+function renderMatches(matches) {
+    renderUpcomingMatches(matches);
+}
+
+function renderTeams(teams) {
+    const container = document.getElementById('teams-list');
+    
+    if (teams.length === 0) {
+        container.innerHTML = '<p style="opacity: 0.7; text-align: center; padding: 2rem;">No hay equipos registrados</p>';
+        return;
+    }
+    
+    container.innerHTML = `
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem;">
+            ${teams.map(team => `
+                <div class="card" style="cursor: pointer;" onclick="viewTeam(${team.id})">
+                    <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem;">
+                        <div class="team-logo" style="width: 48px; height: 48px; font-size: 1.25rem;">
+                            ${team.name.substring(0, 2).toUpperCase()}
+                        </div>
+                        <div>
+                            <h3 style="font-family: var(--font-display); font-weight: 800; font-size: 1.25rem;">
+                                ${team.name}
+                            </h3>
+                            <p style="opacity: 0.7; font-size: 0.875rem;">${team.coach || 'Sin entrenador'}</p>
+                        </div>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; font-size: 0.875rem; opacity: 0.8;">
+                        <span>Presupuesto: $${formatMoney(team.budget)}</span>
+                        <span>Moral: ${team.morale}%</span>
+                    </div>
+                </div>
+            `).join('')}
+        </div>
+    `;
+}
+
+function renderPlayers(players) {
+    const tbody = document.querySelector('#players-table tbody');
+    
+    if (players.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; opacity: 0.7; padding: 2rem;">No hay jugadores registrados</td></tr>';
+        return;
+    }
+    
+    tbody.innerHTML = players.map(player => `
+        <tr>
+            <td><strong>${player.name}</strong></td>
+            <td>${player.team_name || 'Agente libre'}</td>
+            <td>${player.position}</td>
+            <td><span style="color: var(--grass-bright); font-weight: 700;">${player.rating}</span></td>
+            <td>$${formatMoney(player.market_value)}</td>
+        </tr>
+    `).join('');
+}
+
+function renderMarketPlayers(players) {
+    const container = document.getElementById('market-players');
+    
+    if (players.length === 0) {
+        container.innerHTML = '<p style="opacity: 0.7; text-align: center; padding: 2rem;">No hay jugadores en el mercado</p>';
+        return;
+    }
+    
+    container.innerHTML = `
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem;">
+            ${players.map(player => `
+                <div class="card">
+                    <h3 style="font-family: var(--font-display); font-weight: 800; font-size: 1.25rem; margin-bottom: 0.5rem;">
+                        ${player.name}
+                    </h3>
+                    <div style="margin-bottom: 1rem;">
+                        <span class="badge">${player.position}</span>
+                        <span class="badge" style="background: var(--scoreboard-yellow); color: var(--field-green);">
+                            Rating: ${player.rating}
+                        </span>
+                    </div>
+                    <p style="opacity: 0.8; margin-bottom: 1rem;">
+                        Equipo: ${player.team_name || 'Agente libre'}
+                    </p>
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <strong style="color: var(--grass-bright); font-size: 1.25rem;">
+                            $${formatMoney(player.market_value)}
+                        </strong>
+                        <button class="btn btn-primary" style="padding: 0.5rem 1rem; font-size: 0.875rem;" 
+                                onclick="makeOffer(${player.id})">
+                            Hacer Oferta
+                        </button>
+                    </div>
+                </div>
+            `).join('')}
+        </div>
+    `;
+}
+
+function renderGeneralStats(stats) {
+    const container = document.getElementById('general-stats');
+    
+    container.innerHTML = `
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-value">${stats.total_teams}</div>
+                <div class="stat-label">Total Equipos</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">${stats.total_players}</div>
+                <div class="stat-label">Total Jugadores</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">${stats.total_matches}</div>
+                <div class="stat-label">Total Partidos</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">${stats.total_transfers}</div>
+                <div class="stat-label">Transferencias</div>
+            </div>
+        </div>
+    `;
+}
+
+function renderTopScorers(scorers) {
+    const tbody = document.querySelector('#top-scorers-table tbody');
+    
+    if (scorers.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; opacity: 0.7; padding: 2rem;">No hay datos disponibles</td></tr>';
+        return;
+    }
+    
+    tbody.innerHTML = scorers.map((scorer, i) => `
+        <tr>
+            <td><strong style="color: var(--scoreboard-yellow); font-size: 1.25rem;">${i + 1}</strong></td>
+            <td><strong>${scorer.name}</strong></td>
+            <td>${scorer.team_name}</td>
+            <td><span style="color: var(--grass-bright); font-weight: 700;">${scorer.rating}</span></td>
+        </tr>
+    `).join('');
+}
+
+// ==================== UTILITY FUNCTIONS ====================
+
+function formatDate(dateString) {
+    if (!dateString) return 'Fecha por definir';
+    const date = new Date(dateString);
+    return date.toLocaleDateString('es-ES', { 
+        year: 'numeric', 
+        month: 'short', 
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+    });
+}
+
+function formatMoney(amount) {
+    return new Intl.NumberFormat('es-ES', { 
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0 
+    }).format(amount);
+}
+
+function showNotification(message, type = 'info') {
+    // Create notification element
+    const notification = document.createElement('div');
+    notification.style.cssText = `
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        background: ${type === 'error' ? 'var(--ref-red)' : 'var(--grass-bright)'};
+        color: var(--field-green);
+        padding: 1rem 1.5rem;
+        border-radius: 10px;
+        font-weight: 600;
+        box-shadow: var(--shadow-strong);
+        z-index: 10000;
+        animation: slideIn 0.3s ease-out;
+    `;
+    notification.textContent = message;
+    
+    document.body.appendChild(notification);
+    
+    setTimeout(() => {
+        notification.style.animation = 'slideOut 0.3s ease-out';
+        setTimeout(() => notification.remove(), 300);
+    }, 3000);
+}
+
+// ==================== MODAL FUNCTIONS ====================
+
+function showCreateLeagueModal() {
+    showNotification('Función en desarrollo', 'info');
+}
+
+function showCreateMatchModal() {
+    showNotification('Función en desarrollo', 'info');
+}
+
+function showCreateTeamModal() {
+    showNotification('Función en desarrollo', 'info');
+}
+
+function selectLeague(leagueId) {
+    API.getStandings(leagueId).then(standings => {
+        renderStandings(standings);
+    });
+}
+
+function viewTeam(teamId) {
+    showNotification(`Viendo equipo #${teamId}`, 'info');
+}
+
+function makeOffer(playerId) {
+    showNotification('Función de ofertas en desarrollo', 'info');
+}
+
+// ==================== ANIMATIONS ====================
+
+const style = document.createElement('style');
+style.textContent = `
+    @keyframes slideIn {
+        from {
+            transform: translateX(400px);
+            opacity: 0;
+        }
+        to {
+            transform: translateX(0);
+            opacity: 1;
+        }
+    }
+    
+    @keyframes slideOut {
+        from {
+            transform: translateX(0);
+            opacity: 1;
+        }
+        to {
+            transform: translateX(400px);
+            opacity: 0;
+        }
+    }
+`;
+document.head.appendChild(style);
+
+console.log('🚀 VRPIFA Tournament Manager initialized');

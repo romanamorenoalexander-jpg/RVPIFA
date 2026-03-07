@@ -1,0 +1,184 @@
+#!/bin/bash
+# VRPIFA - Script Automatizado para Generar APK con Bubblewrap/TWA
+
+echo "🏗️  VRPIFA Tournament Manager - APK Builder"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+
+# Colors
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+NC='\033[0m' # No Color
+
+# Check if Node.js is installed
+if ! command -v node &> /dev/null; then
+    echo -e "${RED}❌ Node.js no está instalado.${NC}"
+    echo "Por favor, instala Node.js desde: https://nodejs.org/"
+    exit 1
+fi
+
+echo -e "${GREEN}✅ Node.js encontrado: $(node --version)${NC}"
+
+# Check if npm is installed
+if ! command -v npm &> /dev/null; then
+    echo -e "${RED}❌ npm no está instalado.${NC}"
+    exit 1
+fi
+
+echo -e "${GREEN}✅ npm encontrado: $(npm --version)${NC}"
+
+# Check if Java is installed
+if ! command -v java &> /dev/null; then
+    echo -e "${YELLOW}⚠️  Java no está instalado.${NC}"
+    echo "Instalando OpenJDK..."
+    
+    # Try to install Java based on OS
+    if [[ "$OSTYPE" == "darwin"* ]]; then
+        brew install openjdk@11
+    elif [[ "$OSTYPE" == "linux-gnu"* ]]; then
+        sudo apt-get update
+        sudo apt-get install -y openjdk-11-jdk
+    else
+        echo -e "${RED}❌ Por favor, instala Java manualmente desde: https://adoptium.net/${NC}"
+        exit 1
+    fi
+fi
+
+echo -e "${GREEN}✅ Java encontrado: $(java -version 2>&1 | head -n 1)${NC}"
+echo ""
+
+# Check if Bubblewrap is installed
+if ! command -v bubblewrap &> /dev/null; then
+    echo -e "${YELLOW}📦 Instalando Bubblewrap CLI...${NC}"
+    npm install -g @bubblewrap/cli
+    
+    if [ $? -ne 0 ]; then
+        echo -e "${RED}❌ Error al instalar Bubblewrap${NC}"
+        exit 1
+    fi
+    
+    echo -e "${GREEN}✅ Bubblewrap instalado correctamente${NC}"
+else
+    echo -e "${GREEN}✅ Bubblewrap ya está instalado${NC}"
+fi
+
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "  📝 Configuración del APK"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+
+# Get deployment URL
+echo -e "${YELLOW}IMPORTANTE:${NC} Tu PWA debe estar desplegada en internet con HTTPS"
+echo ""
+read -p "🌐 Ingresa la URL de tu PWA (ej: https://mi-app.herokuapp.com): " PWA_URL
+
+if [ -z "$PWA_URL" ]; then
+    echo -e "${RED}❌ URL no puede estar vacía${NC}"
+    exit 1
+fi
+
+# Validate URL
+if [[ ! "$PWA_URL" =~ ^https:// ]]; then
+    echo -e "${YELLOW}⚠️  Advertencia: La URL debe usar HTTPS para funcionar correctamente${NC}"
+fi
+
+echo ""
+echo -e "${GREEN}✅ URL configurada: $PWA_URL${NC}"
+echo ""
+
+# Initialize TWA project
+echo "🚀 Inicializando proyecto TWA..."
+echo ""
+
+# Check if already initialized
+if [ -f "twa-manifest.json" ]; then
+    echo -e "${YELLOW}⚠️  Proyecto TWA ya existe. ¿Reconstruir? (s/n)${NC}"
+    read -p "> " REBUILD
+    
+    if [[ "$REBUILD" != "s" && "$REBUILD" != "S" ]]; then
+        echo "Saltando inicialización..."
+    else
+        rm -rf android/
+        rm twa-manifest.json 2>/dev/null
+        
+        bubblewrap init \
+            --manifest "$PWA_URL/manifest.json" \
+            --directory .
+    fi
+else
+    bubblewrap init \
+        --manifest "$PWA_URL/manifest.json" \
+        --directory .
+fi
+
+if [ $? -ne 0 ]; then
+    echo -e "${RED}❌ Error al inicializar proyecto TWA${NC}"
+    echo "Verifica que:"
+    echo "  1. La URL sea accesible"
+    echo "  2. El archivo manifest.json exista en $PWA_URL/manifest.json"
+    echo "  3. Tengas Android SDK instalado"
+    exit 1
+fi
+
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "  🔨 Construyendo APK"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+
+# Build APK
+echo "Esto puede tardar varios minutos..."
+echo ""
+
+bubblewrap build
+
+if [ $? -ne 0 ]; then
+    echo -e "${RED}❌ Error al construir APK${NC}"
+    echo ""
+    echo "Posibles soluciones:"
+    echo "  1. Verifica que Android SDK esté instalado"
+    echo "  2. Configura ANDROID_HOME en las variables de entorno"
+    echo "  3. Acepta las licencias de Android SDK: sdkmanager --licenses"
+    exit 1
+fi
+
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo -e "  ${GREEN}✅ APK CREADO EXITOSAMENTE${NC}"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+
+# Find APK file
+APK_FILE=$(find . -name "*.apk" -type f | head -n 1)
+
+if [ -n "$APK_FILE" ]; then
+    APK_SIZE=$(du -h "$APK_FILE" | cut -f1)
+    echo -e "📱 APK generado: ${GREEN}$APK_FILE${NC}"
+    echo -e "📊 Tamaño: ${GREEN}$APK_SIZE${NC}"
+    echo ""
+    
+    # Copy to output directory
+    cp "$APK_FILE" ./VRPIFA-Tournament-Manager.apk
+    echo -e "${GREEN}✅ APK copiado a: VRPIFA-Tournament-Manager.apk${NC}"
+else
+    echo -e "${YELLOW}⚠️  No se encontró el APK. Busca en la carpeta android/app/build/outputs/apk/${NC}"
+fi
+
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "  📲 Próximos Pasos"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+echo "1. Transferir APK a tu Android"
+echo "2. Habilitar 'Instalar apps desconocidas' en Configuración"
+echo "3. Abrir el APK e instalar"
+echo ""
+echo "Para Google Play Store:"
+echo "  - Necesitas firmar el APK con tu propia keystore"
+echo "  - Usa: bubblewrap build --skipSigning"
+echo "  - Luego firma manualmente con jarsigner"
+echo ""
+echo -e "${GREEN}🎉 ¡Disfruta tu VRPIFA APK!${NC}"
+echo ""

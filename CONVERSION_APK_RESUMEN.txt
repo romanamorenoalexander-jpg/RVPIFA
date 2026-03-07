@@ -1,0 +1,171 @@
+@echo off
+REM VRPIFA - Script Automatizado para Generar APK con Bubblewrap/TWA (Windows)
+
+echo.
+echo ========================================
+echo   VRPIFA - APK Builder (Bubblewrap)
+echo ========================================
+echo.
+
+REM Check Node.js
+where node >nul 2>&1
+if errorlevel 1 (
+    echo ERROR: Node.js no esta instalado.
+    echo Descarga de: https://nodejs.org/
+    pause
+    exit /b 1
+)
+
+echo Node.js encontrado: 
+node --version
+echo.
+
+REM Check npm
+where npm >nul 2>&1
+if errorlevel 1 (
+    echo ERROR: npm no esta instalado.
+    pause
+    exit /b 1
+)
+
+echo npm encontrado: 
+npm --version
+echo.
+
+REM Check Java
+where java >nul 2>&1
+if errorlevel 1 (
+    echo ERROR: Java no esta instalado.
+    echo Descarga OpenJDK de: https://adoptium.net/
+    pause
+    exit /b 1
+)
+
+echo Java encontrado: 
+java -version
+echo.
+
+REM Check Bubblewrap
+where bubblewrap >nul 2>&1
+if errorlevel 1 (
+    echo Instalando Bubblewrap CLI...
+    call npm install -g @bubblewrap/cli
+    if errorlevel 1 (
+        echo ERROR: No se pudo instalar Bubblewrap
+        pause
+        exit /b 1
+    )
+    echo Bubblewrap instalado correctamente
+) else (
+    echo Bubblewrap ya esta instalado
+)
+
+echo.
+echo ========================================
+echo   Configuracion del APK
+echo ========================================
+echo.
+
+echo IMPORTANTE: Tu PWA debe estar desplegada en internet con HTTPS
+echo.
+
+set /p PWA_URL="Ingresa la URL de tu PWA (ej: https://mi-app.herokuapp.com): "
+
+if "%PWA_URL%"=="" (
+    echo ERROR: URL no puede estar vacia
+    pause
+    exit /b 1
+)
+
+echo.
+echo URL configurada: %PWA_URL%
+echo.
+
+REM Check if TWA project exists
+if exist "twa-manifest.json" (
+    echo Proyecto TWA ya existe.
+    set /p REBUILD="Reconstruir? (s/n): "
+    if /i "%REBUILD%"=="s" (
+        rmdir /s /q android 2>nul
+        del twa-manifest.json 2>nul
+        
+        echo Inicializando proyecto TWA...
+        call bubblewrap init --manifest "%PWA_URL%/manifest.json" --directory .
+    )
+) else (
+    echo Inicializando proyecto TWA...
+    call bubblewrap init --manifest "%PWA_URL%/manifest.json" --directory .
+)
+
+if errorlevel 1 (
+    echo ERROR: No se pudo inicializar proyecto TWA
+    echo.
+    echo Verifica que:
+    echo   1. La URL sea accesible
+    echo   2. El archivo manifest.json exista
+    echo   3. Tengas Android SDK instalado
+    pause
+    exit /b 1
+)
+
+echo.
+echo ========================================
+echo   Construyendo APK
+echo ========================================
+echo.
+
+echo Esto puede tardar varios minutos...
+echo.
+
+call bubblewrap build
+
+if errorlevel 1 (
+    echo ERROR: No se pudo construir el APK
+    echo.
+    echo Posibles soluciones:
+    echo   1. Instala Android Studio
+    echo   2. Configura ANDROID_HOME
+    echo   3. Ejecuta: sdkmanager --licenses
+    pause
+    exit /b 1
+)
+
+echo.
+echo ========================================
+echo   APK CREADO EXITOSAMENTE
+echo ========================================
+echo.
+
+REM Find APK
+for /r %%i in (*.apk) do (
+    set "APK_FILE=%%i"
+    goto :found
+)
+:found
+
+if defined APK_FILE (
+    echo APK generado: %APK_FILE%
+    echo.
+    
+    copy "%APK_FILE%" VRPIFA-Tournament-Manager.apk
+    echo APK copiado a: VRPIFA-Tournament-Manager.apk
+) else (
+    echo No se encontro el APK.
+    echo Busca en: android\app\build\outputs\apk\
+)
+
+echo.
+echo ========================================
+echo   Proximos Pasos
+echo ========================================
+echo.
+echo 1. Transferir APK a tu Android
+echo 2. Habilitar 'Instalar apps desconocidas'
+echo 3. Abrir el APK e instalar
+echo.
+echo Para Google Play Store, firma el APK
+echo.
+echo Disfruta tu VRPIFA APK!
+echo.
+
+pause
